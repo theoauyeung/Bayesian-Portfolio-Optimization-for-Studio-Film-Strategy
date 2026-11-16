@@ -9,21 +9,18 @@ Models
 ------
 M1 (baseline)  : log(budget_adj) + primary genre dummies
 M2 (full)      : M1 + is_franchise + season dummies + year (linear trend)
-                     + studio random effects (partial pooling across 11 groups)
+                     + studio random effects (partial pooling across 10 groups)
 
 Primary genre hierarchy (priority order for multi-genre films):
   Animation > Horror > Sci-Fi/Fantasy > Action/Adventure > Comedy > Drama/Thriller > Other
 
-Genre arm covariate vectors use empirical mean genre-indicator mix within each arm cell,
-not a pure one-hot, so multi-genre fingerprints are preserved.
-
 Outputs written to data/model_output/
-  trace_m1.nc       ArviZ InferenceData — M1 posterior
-  trace_m2.nc       ArviZ InferenceData — M2 posterior
+  trace_m1.nc         ArviZ InferenceData — M1 posterior
+  trace_m2.nc         ArviZ InferenceData — M2 posterior
   loo_comparison.csv  LOO scores for M1 and M2
-  m2_summary.csv    az.summary() for M2 (mean, sd, hdi_3%, hdi_97%, r_hat)
-  model_meta.pkl    dict with LOO scores, variable name lists, studio group list,
-                    primary genre mapping, arm budget midpoints
+  m2_summary.csv      az.summary() for M2 (mean, sd, hdi_3%, hdi_97%, r_hat)
+  model_meta.pkl      dict with LOO scores, variable name lists, studio group list,
+                      primary genre mapping, tier budgets
 
 Run:  python scripts/modeling/model.py
 """
@@ -53,7 +50,7 @@ GENRE_COLS = [
 ]
 
 # Priority order for primary genre assignment (highest priority first).
-# A film gets the first genre in this list that it belongs to.
+# A film gets the first genre in this list for which any indicator flag is active.
 GENRE_HIERARCHY = [
     ("Animation",        ["genre_animation", "genre_family"]),
     ("Horror",           ["genre_horror"]),
@@ -66,11 +63,13 @@ GENRE_HIERARCHY = [
 ]
 PRIMARY_GENRES = [g for g, _ in GENRE_HIERARCHY] + ["Other"]
 
-# Budget tiers — 3 levels after collapsing from original 5
-TIER_ORDER   = ["Low", "Mid", "High"]          # Low <$40M, Mid $40-120M, High >$120M
-SEASON_ORDER = ["Summer", "Spring", "Dump", "Awards"]  # Summer = baseline (dropped)
+# 3-level budget tiers collapsed from the original 5
+TIER_ORDER = ["Low", "Mid", "High"]   # Low <$40M, Mid $40-120M, High >$120M
 
-# Representative production budget midpoints per tier (2017 USD), used in knapsack
+# 5 release seasons in data; Summer = baseline (dropped in dummies)
+SEASON_ORDER = ["Summer", "Spring", "Dump", "Fall", "Awards"]
+
+# Representative production budget midpoints per tier (2017 USD)
 TIER_BUDGETS = {
     "Low":  20_000_000,
     "Mid":  70_000_000,
@@ -79,20 +78,23 @@ TIER_BUDGETS = {
 
 
 def assign_primary_genre(row):
-    """Assign a single primary genre to a film using the GENRE_HIERARCHY priority order."""
-    # TODO: iterate GENRE_HIERARCHY; return the first genre whose indicator columns
-    #       include at least one column where row[col] == 1
-    # TODO: return "Other" if no hierarchy entry matches
-    pass
+    """Assign a single primary genre to a film via GENRE_HIERARCHY priority order."""
+    for genre_name, cols in GENRE_HIERARCHY:
+        if any(row[col] == 1 for col in cols):
+            return genre_name
+    return "Other"
 
 
 def recode_budget_tier(tier_str):
-    """
-    Map the original 5-level budget_tier to the 3-level TIER_ORDER.
-    Micro + Indie -> Low,  Mid -> Mid,  Tentpole + Mega -> High
-    """
-    # TODO: implement mapping
-    pass
+    """Map original 5-level budget_tier to 3-level TIER_ORDER."""
+    mapping = {
+        "Micro":    "Low",
+        "Indie":    "Low",
+        "Mid":      "Mid",
+        "Tentpole": "High",
+        "Mega":     "High",
+    }
+    return mapping[tier_str]
 
 
 def load_model_data(train_cutoff=2012):
@@ -100,101 +102,220 @@ def load_model_data(train_cutoff=2012):
     Load and encode the training dataset.
 
     Returns a dict with keys:
-      log_revenue   np.ndarray (N,)   — log(revenue_adj), the response
-      log_budget    np.ndarray (N,)   — log(budget_adj), continuous predictor
-      X_genre       np.ndarray (N, len(PRIMARY_GENRES)-1)  — primary genre dummies
-                                        (Other = baseline, dropped)
-      X_season      np.ndarray (N, 3) — season dummies (Summer dropped)
-      X_ip          np.ndarray (N,)   — is_franchise binary
-      year_scaled   np.ndarray (N,)   — (year - 1990) / 10, centered time trend
-      studio_idx    np.ndarray (N,)   — integer index into studio_groups list
+      log_revenue   np.ndarray (N,)
+      log_budget    np.ndarray (N,)
+      X_genre       np.ndarray (N, 6)   — primary genre dummies, Other = baseline dropped
+      X_season      np.ndarray (N, 4)   — season dummies, Summer = baseline dropped
+      X_ip          np.ndarray (N,)     — is_franchise binary (Franchise=1, all else=0)
+      year_scaled   np.ndarray (N,)     — (year - 1990) / 10
+      studio_idx    np.ndarray (N,)     — integer index into studio_groups
       n_studios     int
-      studio_groups list[str]
-      df            pd.DataFrame      — filtered training dataframe with primary_genre column
+      studio_groups list[str]           — sorted list of studio group names
+      df            pd.DataFrame        — filtered dataframe with primary_genre column
     """
-    # TODO: read DATA_PATH, filter studio_group != 'Independent' and year <= train_cutoff
-    # TODO: apply assign_primary_genre() row-wise to add a 'primary_genre' column
-    # TODO: apply recode_budget_tier() to recode budget_tier to 3 levels
-    # TODO: build log_revenue = np.log(df['revenue_adj'])
-    # TODO: build log_budget  = np.log(df['budget_adj'])
-    # TODO: build X_genre using pd.get_dummies on primary_genre with Other as baseline (drop_first not needed; drop 'Other' column explicitly)
-    # TODO: build X_season using pd.get_dummies with SEASON_ORDER, Summer baseline dropped
-    # TODO: build X_ip = (df['ip_type'] == 'Franchise').astype(float)
-    # TODO: build year_scaled = (df['year'] - 1990) / 10
-    # TODO: encode studio_idx as integer index into sorted(df['studio_group'].unique())
-    pass
+    df = pd.read_csv(DATA_PATH)
+    df = df[df["studio_group"] != "Independent"].copy()
+    df = df[df["year"] <= train_cutoff].copy().reset_index(drop=True)
+
+    df["primary_genre"] = df.apply(assign_primary_genre, axis=1)
+    df["budget_tier"]   = df["budget_tier"].apply(recode_budget_tier)
+
+    log_revenue = np.log(df["revenue_adj"].values).astype(float)
+    log_budget  = np.log(df["budget_adj"].values).astype(float)
+
+    # Primary genre dummies — Other is baseline, so drop it explicitly
+    genre_cat = pd.Categorical(df["primary_genre"], categories=PRIMARY_GENRES)
+    X_genre = pd.get_dummies(genre_cat).drop(columns=["Other"]).values.astype(float)
+
+    # Season dummies — Summer is baseline
+    season_cat = pd.Categorical(df["season"], categories=SEASON_ORDER)
+    X_season = pd.get_dummies(season_cat).drop(columns=["Summer"]).values.astype(float)
+
+    # Franchise binary flag
+    X_ip = (df["ip_type"] == "Franchise").values.astype(float)
+
+    # Centered time trend
+    year_scaled = ((df["year"].values - 1990) / 10).astype(float)
+
+    # Studio integer index
+    studio_groups = sorted(df["studio_group"].unique())
+    studio_map    = {s: i for i, s in enumerate(studio_groups)}
+    studio_idx    = df["studio_group"].map(studio_map).values.astype(int)
+
+    return {
+        "log_revenue":  log_revenue,
+        "log_budget":   log_budget,
+        "X_genre":      X_genre,
+        "X_season":     X_season,
+        "X_ip":         X_ip,
+        "year_scaled":  year_scaled,
+        "studio_idx":   studio_idx,
+        "n_studios":    len(studio_groups),
+        "studio_groups": studio_groups,
+        "df":           df,
+    }
 
 
-# ── 1. Load & prepare ─────────────────────────────────────────────────────────
+if __name__ == "__main__":
 
-# TODO: call load_model_data(), unpack the returned dict
-# TODO: print: N films, year range, N studio groups, N arms preview
+    # ── 1. Load & prepare ─────────────────────────────────────────────────────
+    print("Loading data...")
+    data = load_model_data(train_cutoff=2012)
 
+    log_revenue  = data["log_revenue"]
+    log_budget   = data["log_budget"]
+    X_genre      = data["X_genre"]
+    X_season     = data["X_season"]
+    X_ip         = data["X_ip"]
+    year_scaled  = data["year_scaled"]
+    studio_idx   = data["studio_idx"]
+    n_studios    = data["n_studios"]
+    studio_groups = data["studio_groups"]
+    df           = data["df"]
 
-# ── 2. M1: log(budget) + primary genre (baseline) ────────────────────────────
+    n_genres  = X_genre.shape[1]   # 6  (Other dropped)
+    n_seasons = X_season.shape[1]  # 4  (Summer dropped)
 
-# TODO: build M1 with pm.Model():
-#   priors:  alpha ~ Normal(0,1)
-#            beta_budget ~ Normal(0,1)        — expect ~1 (revenue scales with budget)
-#            beta_genre  ~ Normal(0,1) shape=(len(PRIMARY_GENRES)-1,)
-#            sigma       ~ HalfNormal(1)
-#   mu:      alpha + beta_budget * log_budget + X_genre @ beta_genre
-#   likelihood: pm.Normal('log_revenue_obs', mu=mu, sigma=sigma, observed=log_revenue)
-#   sample:  draws=1000, tune=1000, chains=4, target_accept=0.9
-#            idata_kwargs={'log_likelihood': True}
-# TODO: save trace_m1.nc to OUT_DIR
+    print(f"  {len(log_revenue)} films | "
+          f"{df['year'].min()}-{df['year'].max()} | "
+          f"{n_studios} studios | "
+          f"{n_genres} genre dummies | "
+          f"{n_seasons} season dummies")
+    print(f"  Primary genre counts:\n{df['primary_genre'].value_counts()}")
+    print(f"  Budget tier counts:\n{df['budget_tier'].value_counts()}")
 
+    # ── 2. M1: log(budget) + primary genre ───────────────────────────────────
+    print("\nFitting M1...")
+    with pm.Model() as m1:
+        alpha       = pm.Normal("alpha",       mu=0, sigma=1)
+        beta_budget = pm.Normal("beta_budget", mu=0, sigma=1)
+        beta_genre  = pm.Normal("beta_genre",  mu=0, sigma=1, shape=n_genres)
+        sigma       = pm.HalfNormal("sigma",   sigma=1)
 
-# ── 3. M2: M1 + franchise + season + year + studio random effects ─────────────
+        mu = alpha + beta_budget * log_budget + pt.dot(X_genre, beta_genre)
+        pm.Normal("log_revenue_obs", mu=mu, sigma=sigma, observed=log_revenue)
 
-# TODO: build M2 with pm.Model():
-#   same fixed effects as M1, plus:
-#   beta_season  ~ Normal(0,1) shape=(3,)       — 3 season dummies
-#   beta_ip      ~ Normal(0,1)                  — franchise flag
-#   beta_year    ~ Normal(0,1)                  — linear time trend on year_scaled
-#   non-centered studio random effect:
-#     tau          ~ HalfNormal(0.5)
-#     z_studio     ~ Normal(0,1) shape=(n_studios,)
-#     alpha_studio  = pm.Deterministic('alpha_studio', z_studio * tau)
-#   mu: add X_season @ beta_season + beta_ip * X_ip + beta_year * year_scaled
-#          + alpha_studio[studio_idx]
-#   sample: draws=1000, tune=1500, chains=4, target_accept=0.92
-#           idata_kwargs={'log_likelihood': True}
-# TODO: save trace_m2.nc to OUT_DIR
+        trace_m1 = pm.sample(
+            draws=1000, tune=1000, chains=4, target_accept=0.9,
+            return_inferencedata=True,
+            idata_kwargs={"log_likelihood": True},
+            random_seed=42,
+        )
 
+    trace_m1.to_netcdf(os.path.join(OUT_DIR, "trace_m1.nc"))
+    print("  M1 saved.")
 
-# ── 4. LOO model comparison ───────────────────────────────────────────────────
+    # ── 3. M2: M1 + franchise + season + year + studio random effects ─────────
+    print("\nFitting M2...")
+    with pm.Model() as m2:
+        alpha       = pm.Normal("alpha",       mu=0, sigma=1)
+        beta_budget = pm.Normal("beta_budget", mu=0, sigma=1)
+        beta_genre  = pm.Normal("beta_genre",  mu=0, sigma=1, shape=n_genres)
+        beta_season = pm.Normal("beta_season", mu=0, sigma=1, shape=n_seasons)
+        beta_ip     = pm.Normal("beta_ip",     mu=0, sigma=1)
+        beta_year   = pm.Normal("beta_year",   mu=0, sigma=1)
 
-# TODO: az.loo() on both traces (requires log_likelihood in InferenceData)
-# TODO: az.compare({'M1': trace_m1, 'M2': trace_m2}, ic='loo') — print and save to loo_comparison.csv
-# TODO: note elpd_diff and se: does M2 credibly outperform M1?
+        # Non-centered parameterisation for studio random effects
+        tau      = pm.HalfNormal("tau",      sigma=0.5)
+        z_studio = pm.Normal("z_studio",     mu=0, sigma=1, shape=n_studios)
+        alpha_studio = pm.Deterministic("alpha_studio", z_studio * tau)
 
+        sigma = pm.HalfNormal("sigma", sigma=1)
 
-# ── 5. Posterior summaries ────────────────────────────────────────────────────
+        mu = (alpha
+              + beta_budget * log_budget
+              + pt.dot(X_genre,  beta_genre)
+              + pt.dot(X_season, beta_season)
+              + beta_ip   * X_ip
+              + beta_year * year_scaled
+              + alpha_studio[studio_idx])
 
-# TODO: az.summary(trace_m2, var_names=['alpha','beta_budget','beta_genre','beta_season',
-#                  'beta_ip','beta_year','tau','sigma'], hdi_prob=0.94)
-# TODO: save to m2_summary.csv in OUT_DIR
-# TODO: print beta_genre rows — check that genres with more blockbusters (Action, Animation)
-#       have higher coefficients than Drama
+        pm.Normal("log_revenue_obs", mu=mu, sigma=sigma, observed=log_revenue)
 
+        trace_m2 = pm.sample(
+            draws=1000, tune=1500, chains=4, target_accept=0.92,
+            return_inferencedata=True,
+            idata_kwargs={"log_likelihood": True},
+            random_seed=42,
+        )
 
-# ── 6. Key posterior probabilities ───────────────────────────────────────────
+    trace_m2.to_netcdf(os.path.join(OUT_DIR, "trace_m2.nc"))
+    print("  M2 saved.")
 
-# TODO: from trace_m2.posterior, compute:
-#   P(franchise > original) = fraction of draws where beta_ip > 0
-#   P(genre_A > genre_B | data) for a few interesting pairs from beta_genre draws
-# TODO: print these as interpretable statements, e.g.
-#   "P(Franchise ROI > Original ROI | data) = 0.72"
+    # ── 4. LOO model comparison ───────────────────────────────────────────────
+    print("\nComputing LOO...")
+    loo_m1 = az.loo(trace_m1)
+    loo_m2 = az.loo(trace_m2)
 
+    loo_comp = az.compare({"M1_baseline": trace_m1, "M2_full": trace_m2}, ic="loo")
+    print(loo_comp)
 
-# ── 7. Save metadata ──────────────────────────────────────────────────────────
+    loo_comp.to_csv(os.path.join(OUT_DIR, "loo_comparison.csv"))
 
-# TODO: build a dict with:
-#   loo_m1, loo_m2  (elpd_loo scalars)
-#   primary_genres, genre_hierarchy, genre_cols
-#   tier_order, tier_budgets, season_order
-#   studio_groups
-#   train_cutoff
-# TODO: pickle.dump to model_meta.pkl in OUT_DIR
-# TODO: print "Done — outputs in {OUT_DIR}"
+    elpd_diff = float(loo_m2.elpd_loo) - float(loo_m1.elpd_loo)
+    print(f"\n  elpd_diff (M2 - M1): {elpd_diff:+.1f}  "
+          f"({'M2 better' if elpd_diff > 0 else 'M1 better'})")
+
+    # ── 5. Posterior summaries ────────────────────────────────────────────────
+    print("\nSummarising M2 posterior...")
+    var_names = [
+        "alpha", "beta_budget", "beta_genre", "beta_season",
+        "beta_ip", "beta_year", "tau", "sigma",
+    ]
+    summary = az.summary(trace_m2, var_names=var_names, hdi_prob=0.94)
+    summary.to_csv(os.path.join(OUT_DIR, "m2_summary.csv"))
+
+    # Attach readable labels to beta_genre rows
+    genre_labels  = [g for g, _ in GENRE_HIERARCHY]   # 6 names, Other dropped
+    season_labels = SEASON_ORDER[1:]                   # 4 names, Summer dropped
+    print("\n  Genre effects (log Revenue scale):")
+    for i, name in enumerate(genre_labels):
+        row = summary.loc[f"beta_genre[{i}]"]
+        print(f"    {name:20s}  mean={row['mean']:+.3f}  "
+              f"94% HDI [{row['hdi_3%']:+.3f}, {row['hdi_97%']:+.3f}]")
+
+    # ── 6. Key posterior probabilities ───────────────────────────────────────
+    print("\n  Posterior probabilities:")
+    post = trace_m2.posterior
+
+    # P(franchise > original | data)
+    beta_ip_flat = post["beta_ip"].values.flatten()
+    p_franchise  = (beta_ip_flat > 0).mean()
+    print(f"    P(Franchise > Original | data) = {p_franchise:.2f}")
+
+    # P(genre A > genre B | data) for selected interesting pairs
+    beta_genre_flat = post["beta_genre"].values.reshape(-1, n_genres)
+    pairs = [
+        ("Animation",        "Drama/Thriller"),
+        ("Horror",           "Drama/Thriller"),
+        ("Action/Adventure", "Comedy"),
+        ("Sci-Fi/Fantasy",   "Comedy"),
+    ]
+    idx = {name: i for i, name in enumerate(genre_labels)}
+    for g1, g2 in pairs:
+        if g1 in idx and g2 in idx:
+            p = (beta_genre_flat[:, idx[g1]] > beta_genre_flat[:, idx[g2]]).mean()
+            print(f"    P({g1} > {g2} | data) = {p:.2f}")
+
+    # ── 7. Save metadata ──────────────────────────────────────────────────────
+    meta = {
+        "loo_m1":          float(loo_m1.elpd_loo),
+        "loo_m2":          float(loo_m2.elpd_loo),
+        "primary_genres":  PRIMARY_GENRES,
+        "genre_hierarchy": GENRE_HIERARCHY,
+        "genre_labels":    genre_labels,
+        "genre_cols":      GENRE_COLS,
+        "tier_order":      TIER_ORDER,
+        "tier_budgets":    TIER_BUDGETS,
+        "season_order":    SEASON_ORDER,
+        "season_labels":   season_labels,
+        "studio_groups":   studio_groups,
+        "train_cutoff":    2012,
+        "n_genres":        n_genres,
+        "n_seasons":       n_seasons,
+        "n_studios":       n_studios,
+    }
+    with open(os.path.join(OUT_DIR, "model_meta.pkl"), "wb") as f:
+        pickle.dump(meta, f)
+
+    print(f"\nDone — outputs in {OUT_DIR}")
