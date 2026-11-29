@@ -186,6 +186,16 @@ pure one-hot vector. This preserves the realistic multi-genre fingerprint of eac
 (e.g., a Horror / Low-budget / Dump arm reflects that such films are typically also
 30\% thriller and 15\% drama).
 
+\smallskip
+\noindent \textbf{Limitation:} Films with two or more active genre flags receive exactly
+one primary genre label; the secondary genre information is discarded for the purpose of
+the regression dummy variables. As a result, genre coefficients in M1 and M2 reflect
+mixed-genre populations rather than pure genre effects --- for example,
+$\hat{\beta}_{\text{Action/Adventure}}$ is estimated partly from films that also carry
+drama or thriller flags. This is partially mitigated in the optimization step, where arm
+covariate vectors use the empirical genre-indicator mix rather than a one-hot encoding,
+but the model coefficients themselves are estimated under the single-label simplification.
+
 \medskip
 \noindent \textbf{Scope note:} Box-office gross is a proxy for financial performance.
 It excludes marketing spend, exhibitor share, and home video revenue. Results should be

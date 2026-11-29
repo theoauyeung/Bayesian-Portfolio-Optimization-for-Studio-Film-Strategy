@@ -198,9 +198,9 @@ if __name__ == "__main__":
         trace_m1 = pm.sample(
             draws=1000, tune=1000, chains=4, target_accept=0.9,
             return_inferencedata=True,
-            idata_kwargs={"log_likelihood": True},
             random_seed=42,
         )
+    pm.compute_log_likelihood(trace_m1, model=m1)
 
     trace_m1.to_netcdf(os.path.join(OUT_DIR, "trace_m1.nc"))
     print("  M1 saved.")
@@ -235,9 +235,9 @@ if __name__ == "__main__":
         trace_m2 = pm.sample(
             draws=1000, tune=1500, chains=4, target_accept=0.92,
             return_inferencedata=True,
-            idata_kwargs={"log_likelihood": True},
             random_seed=42,
         )
+    pm.compute_log_likelihood(trace_m2, model=m2)
 
     trace_m2.to_netcdf(os.path.join(OUT_DIR, "trace_m2.nc"))
     print("  M2 saved.")
@@ -247,7 +247,7 @@ if __name__ == "__main__":
     loo_m1 = az.loo(trace_m1)
     loo_m2 = az.loo(trace_m2)
 
-    loo_comp = az.compare({"M1_baseline": trace_m1, "M2_full": trace_m2}, ic="loo")
+    loo_comp = az.compare({"M1_baseline": trace_m1, "M2_full": trace_m2})
     print(loo_comp)
 
     loo_comp.to_csv(os.path.join(OUT_DIR, "loo_comparison.csv"))
@@ -262,7 +262,7 @@ if __name__ == "__main__":
         "alpha", "beta_budget", "beta_genre", "beta_season",
         "beta_ip", "beta_year", "tau", "sigma",
     ]
-    summary = az.summary(trace_m2, var_names=var_names, hdi_prob=0.94)
+    summary = az.summary(trace_m2, var_names=var_names, ci_prob=0.94)
     summary.to_csv(os.path.join(OUT_DIR, "m2_summary.csv"))
 
     # Attach readable labels to beta_genre rows
@@ -297,10 +297,70 @@ if __name__ == "__main__":
             p = (beta_genre_flat[:, idx[g1]] > beta_genre_flat[:, idx[g2]]).mean()
             print(f"    P({g1} > {g2} | data) = {p:.2f}")
 
-    # ── 7. Save metadata ──────────────────────────────────────────────────────
+    # ── 7. M3: genre × budget interaction ────────────────────────────────────
+    print("\nFitting M3 (genre × budget interaction)...")
+    with pm.Model() as m3:
+        alpha       = pm.Normal("alpha",       mu=0, sigma=1)
+        beta_budget = pm.Normal("beta_budget", mu=0, sigma=1)
+
+        # Genre main effects
+        beta_genre  = pm.Normal("beta_genre",  mu=0, sigma=1,   shape=n_genres)
+        # Genre-specific budget elasticity deviations from global slope
+        beta_budget_genre = pm.Normal("beta_budget_genre", mu=0, sigma=0.5, shape=n_genres)
+
+        beta_season = pm.Normal("beta_season", mu=0, sigma=1,   shape=n_seasons)
+        beta_ip     = pm.Normal("beta_ip",     mu=0, sigma=1)
+        beta_year   = pm.Normal("beta_year",   mu=0, sigma=1)
+
+        tau      = pm.HalfNormal("tau",    sigma=0.5)
+        z_studio = pm.Normal("z_studio",   mu=0, sigma=1, shape=n_studios)
+        alpha_studio = pm.Deterministic("alpha_studio", z_studio * tau)
+
+        sigma = pm.HalfNormal("sigma", sigma=1)
+
+        # Per-observation effective budget slope (N,)
+        genre_budget_slope = beta_budget + pt.dot(X_genre, beta_budget_genre)
+
+        mu = (alpha
+              + genre_budget_slope * log_budget
+              + pt.dot(X_genre,  beta_genre)
+              + pt.dot(X_season, beta_season)
+              + beta_ip   * X_ip
+              + beta_year * year_scaled
+              + alpha_studio[studio_idx])
+
+        pm.Normal("log_revenue_obs", mu=mu, sigma=sigma, observed=log_revenue)
+
+        trace_m3 = pm.sample(
+            draws=1000, tune=1500, chains=4, target_accept=0.92,
+            return_inferencedata=True,
+            random_seed=42,
+        )
+    pm.compute_log_likelihood(trace_m3, model=m3)
+
+    trace_m3.to_netcdf(os.path.join(OUT_DIR, "trace_m3.nc"))
+    print("  M3 saved.")
+
+    # M3 LOO
+    loo_m3   = az.loo(trace_m3)
+    loo_comp3 = az.compare({"M2_full": trace_m2, "M3_interaction": trace_m3})
+    print(loo_comp3.to_string())
+
+    # Genre-specific budget elasticities
+    post3 = trace_m3.posterior
+    beta_budget_genre_flat = post3["beta_budget_genre"].values.reshape(-1, n_genres)
+    print("\n  Genre-specific budget elasticity (beta_budget + beta_budget_genre[i]):")
+    beta_budget_flat3 = post3["beta_budget"].values.flatten()
+    for i, name in enumerate(genre_labels):
+        eff = beta_budget_flat3 + beta_budget_genre_flat[:, i]
+        print(f"    {name:20s}  mean={eff.mean():+.3f}  "
+              f"P(>global) = {(beta_budget_genre_flat[:, i] > 0).mean():.2f}")
+
+    # ── 8. Save metadata ──────────────────────────────────────────────────────
     meta = {
-        "loo_m1":          float(loo_m1.elpd_loo),
-        "loo_m2":          float(loo_m2.elpd_loo),
+        "loo_m1":          float(loo_m1.elpd),
+        "loo_m2":          float(loo_m2.elpd),
+        "loo_m3":          float(loo_m3.elpd),
         "primary_genres":  PRIMARY_GENRES,
         "genre_hierarchy": GENRE_HIERARCHY,
         "genre_labels":    genre_labels,
