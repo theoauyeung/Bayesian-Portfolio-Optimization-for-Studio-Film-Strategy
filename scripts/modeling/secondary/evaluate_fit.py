@@ -4,16 +4,18 @@ Saves data/model_output/mse_comparison.csv with columns:
   model, split, mse, rmse, n_films
 Also saves data/model_output/log_revenue_dist.csv for QQ plot.
 
-Run:  python scripts/modeling/compute_mse.py
+Run:  python scripts/modeling/secondary/evaluate_fit.py
 """
 
 import os
+import sys
 import pickle
 import numpy as np
 import pandas as pd
 import arviz as az
 
-from model import (
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'primary'))
+from fit_models import (
     DATA_PATH, OUT_DIR,
     load_model_data, assign_primary_genre, recode_budget_tier,
     PRIMARY_GENRES, SEASON_ORDER,

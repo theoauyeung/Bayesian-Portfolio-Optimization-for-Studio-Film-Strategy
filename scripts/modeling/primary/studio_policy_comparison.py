@@ -42,11 +42,11 @@ import numpy as np
 import pandas as pd
 import arviz as az
 
-from model import (
+from fit_models import (
     DATA_PATH, OUT_DIR,
     assign_primary_genre, recode_budget_tier,
 )
-from allocate import (
+from optimize_portfolio import (
     build_arms, compute_portfolio_constraints,
     exact_knapsack, greedy_knapsack, predict_log_mu, mu_to_profit, flatten_posterior,
     studio_feasible_arms,

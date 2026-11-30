@@ -6,7 +6,7 @@ For genre caps in {unconstrained, 6, 5, 4, 3}:
   2. Report expected profit (posterior mean, $M).
   3. Backtest on 2013-2017 holdout: realized mean profit, SD, Sharpe, 5th pct.
 
-Uses same constraints as main allocate.py:
+Uses same constraints as main optimize_portfolio.py:
   - Studio: Warner Bros. (consistent with backtest_results.csv)
   - 9 films/year, $607M budget ceiling
 
@@ -14,7 +14,7 @@ Outputs:
   data/model_output/diversification_frontier.csv
   data/model_output/diversification_compositions.csv
 
-Run:  python scripts/modeling/diversification_backtest.py
+Run:  python scripts/modeling/genre_cap_sensitivity.py
 """
 
 import os
@@ -25,9 +25,9 @@ import pandas as pd
 import arviz as az
 from itertools import product as iproduct
 
-sys.path.insert(0, os.path.dirname(__file__))
-from model import DATA_PATH, OUT_DIR, assign_primary_genre, recode_budget_tier
-from allocate import (
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'primary'))
+from fit_models import DATA_PATH, OUT_DIR, assign_primary_genre, recode_budget_tier
+from optimize_portfolio import (
     build_arms, flatten_posterior, predict_log_mu, mu_to_profit,
     compute_portfolio_constraints, evaluate_strategy,
 )
@@ -120,7 +120,7 @@ if __name__ == "__main__":
     with open(os.path.join(OUT_DIR, "model_meta.pkl"), "rb") as f:
         meta = pickle.load(f)
 
-    # Consistent with main allocate.py
+    # Consistent with main optimize_portfolio.py
     studio_name = "Warner Bros."
     studio_idx  = meta["studio_groups"].index(studio_name)
 

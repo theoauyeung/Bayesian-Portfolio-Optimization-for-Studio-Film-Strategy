@@ -5,12 +5,13 @@ budget-revenue slope deviation from the global elasticity.
 
 Output: data/model_output/trace_m4.nc + a LOO table in stdout.
 """
-import os, pickle, numpy as np, pandas as pd, pymc as pm, pytensor.tensor as pt, arviz as az
+import os, sys, pickle, numpy as np, pandas as pd, pymc as pm, pytensor.tensor as pt, arviz as az
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT  = os.path.join(HERE, "..", "..", "data", "model_output")
 
-from model import load_model_data  # type: ignore
+sys.path.insert(0, os.path.join(HERE, "..", "primary"))
+from fit_models import load_model_data  # type: ignore
 
 data = load_model_data(train_cutoff=2012)
 df            = data["df"]

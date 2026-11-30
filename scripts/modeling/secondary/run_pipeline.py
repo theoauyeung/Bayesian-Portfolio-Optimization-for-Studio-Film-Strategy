@@ -1,20 +1,20 @@
 """
 Single-entry-point results generator.
 
-Steps 1 and 3 call model.py / allocate.py as subprocesses (they also export
+Steps 1 and 3 call fit_models.py / optimize_portfolio.py as subprocesses (they also export
 functions used by notebooks, so they stay as separate files).
 
 Steps 2, 4, 5, 6, 7 run inline — their logic was previously split across
-compute_mse.py, diversification_backtest.py, arm_diagnostics.py,
-validate.py, and genre_sensitivity.py (all now deleted).
+evaluate_fit.py, genre_cap_sensitivity.py, rank_arms.py,
+validate.py, and genre_classification_sensitivity.py (all now deleted).
 
 Skips any step whose guard files already exist on disk.
 
 Usage
 -----
-  python scripts/modeling/generate_results.py          # skip existing outputs
-  python scripts/modeling/generate_results.py --force  # refit everything
-  python scripts/modeling/generate_results.py --step 5 # run only step 5
+  python scripts/modeling/run_pipeline.py          # skip existing outputs
+  python scripts/modeling/run_pipeline.py --force  # refit everything
+  python scripts/modeling/run_pipeline.py --step 5 # run only step 5
 """
 
 import os
@@ -29,17 +29,19 @@ import numpy as np
 import pandas as pd
 import arviz as az
 
-SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-OUT_DIR    = os.path.abspath(os.path.join(SCRIPT_DIR, "../../data/model_output"))
-PROJECT    = os.path.abspath(os.path.join(SCRIPT_DIR, "../.."))
+SCRIPT_DIR  = os.path.dirname(os.path.abspath(__file__))
+PRIMARY_DIR = os.path.abspath(os.path.join(SCRIPT_DIR, "..", "primary"))
+OUT_DIR     = os.path.abspath(os.path.join(SCRIPT_DIR, "../../../data/model_output"))
+PROJECT     = os.path.abspath(os.path.join(SCRIPT_DIR, "../../.."))
 
+sys.path.insert(0, PRIMARY_DIR)
 sys.path.insert(0, SCRIPT_DIR)
-from model import (
+from fit_models import (
     DATA_PATH, PRIMARY_GENRES, GENRE_COLS,
     TIER_ORDER, TIER_BUDGETS, SEASON_ORDER,
     load_model_data, assign_primary_genre, recode_budget_tier,
 )
-from allocate import (
+from optimize_portfolio import (
     build_arms, arm_covariates, flatten_posterior,
     predict_log_mu, mu_to_profit, compute_portfolio_constraints,
     exact_knapsack, evaluate_strategy, studio_feasible_arms,
@@ -961,7 +963,7 @@ def run_genre_sensitivity():
 STEPS = [
     {
         "name":    "Model fitting (M1 / M2 / M3)",
-        "script":  "model.py",        # subprocess
+        "script":  "fit_models.py",        # subprocess
         "guard":   ["trace_m1.nc", "trace_m2.nc", "trace_m3.nc", "model_meta.pkl"],
         "outputs": ["trace_m1.nc", "trace_m2.nc", "trace_m3.nc",
                     "loo_comparison.csv", "m2_summary.csv", "model_meta.pkl"],
@@ -977,7 +979,7 @@ STEPS = [
     },
     {
         "name":    "Portfolio optimization & backtesting",
-        "script":  "allocate.py",     # subprocess
+        "script":  "optimize_portfolio.py",     # subprocess
         "guard":   ["backtest_results.csv"],
         "outputs": ["slate_bayes.csv", "slate_comparison.csv", "backtest_results.csv",
                     "risk_frontier.csv", "bayesian_update_results.csv"],
@@ -1026,10 +1028,10 @@ def run_step(step, force=False):
 
     t0 = time.time()
     if step["script"] is not None:
-        # model.py / allocate.py still run as subprocesses
+        # fit_models.py / optimize_portfolio.py still run as subprocesses
         print(f"\n  [run]   {name}")
         result = subprocess.run(
-            [sys.executable, os.path.join(SCRIPT_DIR, step["script"])],
+            [sys.executable, os.path.join(PRIMARY_DIR, step["script"])],
             cwd=PROJECT, capture_output=False,
         )
         ok = result.returncode == 0
@@ -1072,7 +1074,7 @@ if __name__ == "__main__":
     os.makedirs(OUT_DIR, exist_ok=True)
 
     print("=" * 70)
-    print("generate_results.py")
+    print("run_pipeline.py")
     print(f"Output dir: {OUT_DIR}")
     print(f"Force refit: {args.force}")
     print("=" * 70)

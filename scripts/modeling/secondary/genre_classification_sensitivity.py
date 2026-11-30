@@ -12,7 +12,7 @@ Compares M3 results under two alternative genre hierarchies:
 
 For each spec:
   1. Re-assign primary genres; count reclassified films
-  2. Refit M3 (genre x budget interaction, same priors and structure as model.py)
+  2. Refit M3 (genre x budget interaction, same priors and structure as fit_models.py)
   3. Extract genre-specific budget elasticities (beta_budget + beta_budget_genre[i])
   4. Build arms, exclude Animation|Low, run constrained knapsack (caps: unconstrained, 4, 3)
   5. Backtest cap=3 portfolio on 2013-2017 holdout (500 sims)
@@ -24,7 +24,7 @@ Outputs (data/model_output/):
   sensitivity_portfolios.csv    Cap=3 compositions and backtest profit: all three specs
   sensitivity_reclassified.csv  Films whose primary genre changed under Spec A / Spec B
 
-Run:  python scripts/modeling/genre_sensitivity.py
+Run:  python scripts/modeling/genre_classification_sensitivity.py
 """
 
 import os
@@ -37,12 +37,12 @@ import pytensor.tensor as pt
 import arviz as az
 from itertools import product as iproduct
 
-sys.path.insert(0, os.path.dirname(__file__))
-from model import (
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'primary'))
+from fit_models import (
     DATA_PATH, OUT_DIR, GENRE_COLS, TIER_ORDER, TIER_BUDGETS, SEASON_ORDER,
     recode_budget_tier,
 )
-from allocate import (
+from optimize_portfolio import (
     flatten_posterior, mu_to_profit, compute_portfolio_constraints,
     evaluate_strategy,
 )

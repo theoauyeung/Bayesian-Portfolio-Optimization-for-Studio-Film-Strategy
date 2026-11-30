@@ -43,7 +43,7 @@ import numpy as np
 import pandas as pd
 import arviz as az
 
-from model import (
+from fit_models import (
     DATA_PATH, OUT_DIR,
     GENRE_COLS, PRIMARY_GENRES,
     TIER_ORDER, TIER_BUDGETS, SEASON_ORDER,

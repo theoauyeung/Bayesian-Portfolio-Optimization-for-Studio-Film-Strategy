@@ -8,7 +8,7 @@ Outputs (all in data/model_output/):
   arm_standardized.csv     -- arm ranking under franchise=0 and franchise=1
   diversification_sensitivity.csv -- portfolio outcomes by genre cap
 
-Run:  python scripts/modeling/arm_diagnostics.py
+Run:  python scripts/modeling/rank_arms.py
 """
 
 import os
@@ -18,9 +18,9 @@ import numpy as np
 import pandas as pd
 import arviz as az
 
-sys.path.insert(0, os.path.dirname(__file__))
-from model import DATA_PATH, OUT_DIR, load_model_data, assign_primary_genre, recode_budget_tier
-from allocate import (
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'primary'))
+from fit_models import DATA_PATH, OUT_DIR, load_model_data, assign_primary_genre, recode_budget_tier
+from optimize_portfolio import (
     build_arms, arm_covariates, flatten_posterior,
     predict_log_mu, mu_to_profit, compute_portfolio_constraints,
     exact_knapsack,
